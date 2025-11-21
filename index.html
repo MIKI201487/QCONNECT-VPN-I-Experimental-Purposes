@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuantumConnect VPN Client</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #111827; /* Dark background */
+            display: flex;
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            color: #d1d5db; /* Light gray text */
+            overflow: hidden; 
+        }
+        
+        /* Main VPN App Window Styling - Wider and adaptive */
+        .vpn-app {
+            background: #1f2937; /* Slightly lighter inner background */
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            width: 100%; 
+            max-width: 800px; /* New, wider max-width for better fit */
+            border-radius: 20px;
+            border: 1px solid #374151;
+            position: relative;
+            min-height: 80vh; 
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Sidebar Styling and Transitions */
+        #sidebar {
+            width: 4rem; /* 64px, collapsed */
+            transition: width 0.3s ease-in-out;
+            background: #1f2937;
+            border-right: 1px solid #374151;
+            display: flex;
+            flex-direction: column;
+            padding: 1rem 0;
+            height: 100vh;
+            flex-shrink: 0;
+            z-index: 20;
+            overflow-y: auto; /* Allow scrolling for many tabs */
+            /* Ensure sidebar can be completely hidden when browser is fullscreen */
+            transition: width 0.3s ease-in-out, opacity 0.3s ease-in-out; 
+        }
+        #sidebar.expanded {
+            width: 16rem; /* 256px, expanded */
+        }
+        .sidebar-item-text {
+            white-space: nowrap;
+            overflow: hidden;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        #sidebar.expanded .sidebar-item-text {
+            opacity: 1;
+        }
+        
+        /* Main Content Area */
+        #main-content {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 2rem;
+            overflow-y: auto;
+            position: relative; /* Context for browser absolute positioning */
+        }
+
+        /* Connection Button Animations */
+        .connect-button {
+            transition: all 0.3s ease;
+            transform-origin: center;
+            /* New larger size */
+            width: 18rem; /* w-72 */
+            height: 18rem; /* h-72 */
+        }
+        .connect-button.connected {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            box-shadow: 0 10px 20px rgba(16, 185, 129, 0.4);
+            animation: pulse-green 2s infinite;
+        }
+        .connect-button.disconnected {
+            background: linear-gradient(135deg, #f56565 0%, #c53030 100%);
+            box-shadow: 0 10px 20px rgba(245, 101, 101, 0.4);
+            animation: pulse-red 2s infinite;
+        }
+        .connect-button.connecting {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); /* Yellow gradient */
+            box-shadow: 0 10px 20px rgba(245, 158, 11, 0.4);
+            animation: pulse-yellow 1.5s infinite;
+        }
+        @keyframes pulse-green {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        @keyframes pulse-red {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        @keyframes pulse-yellow {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        /* New Click Animation */
+        .click-pulse {
+            animation: click-pulse-anim 0.2s ease-in-out;
+        }
+        @keyframes click-pulse-anim {
+            0% { transform: scale(1); }
+            50% { transform: scale(0.95); }
+            100% { transform: scale(1); }
+        }
+
+        /* Status Elements */
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            transition: background-color 0.3s;
+        }
+        /* Location Button Styling */
+        .location-button {
+            transition: background-color 0.2s, transform 0.1s;
+        }
+        .location-button:hover {
+            background-color: #374151;
+        }
+
+        /* Custom Switch CSS */
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 40px;
+            height: 22px;
+        }
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #4b5563;
+            transition: .4s;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+        }
+        input:checked + .slider {
+            background-color: #10b981;
+        }
+        input:checked + .slider:before {
+            transform: translateX(18px);
+        }
+        .slider.round {
+            border-radius: 22px;
+        }
+        .slider.round:before {
+            border-radius: 50%;
+        }
+
+        /* Modal Styles (Location Picker) */
+        .location-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(17, 24, 39, 0.95);
+            z-index: 100; 
+            display: none;
+            overflow-y: auto;
+        }
+        .location-modal.active {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .location-item {
+            cursor: pointer;
+            transition: background-color 0.15s;
+            border-left: 4px solid transparent;
+        }
+        .location-item:hover {
+            background-color: #374151;
+        }
+        .location-item.selected {
+            border-left: 4px solid #10b981;
+            background-color: #374151; 
+        }
+
+        /* Custom Browser Styles */
+        #custom-browser {
+            position: fixed; /* Fixed position relative to viewport */
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 4rem; /* Start after the collapsed sidebar */
+            z-index: 90;
+            background: #1f2937;
+            border-left: 1px solid #374151;
+            transition: left 0.3s ease-in-out, opacity 0.3s ease-in-out; /* Transition 'left' with sidebar */
+            display: none;
+            flex-direction: column;
+            border-radius: 0; /* Ensures full screen when open */
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.7); /* Added shadow for depth */
+        }
+        #custom-browser.fullscreen {
+            left: 0 !important; /* IMPORTANT: Override inline style set by JS for fullscreen */
+            width: 100%;
+        }
+        #custom-browser.active {
+            display: flex;
+        }
+        .browser-toolbar {
+            background: #111827; /* Darker bar */
+        }
+        .browser-content {
+            background: #252834; /* Dark gray for browser frame content */
+            color: #d1d5db;
+        }
+
+        /* FIX: Ensure hover effect only applies directly on the button element (which is already padded) */
+        /* The buttons already use p-2 rounded-lg, so applying hover states directly on the button element should work as intended. */
+        /* To make the visual feedback area tighter, we will remove the p-2 from the buttons and add margin/padding to the icon itself if needed, but keeping the current structure is safer. Let's rely on the button elements themselves. */
+        .browser-control-button:hover {
+            background-color: #374151; /* Default hover background for controls */
+        }
+        #browser-close:hover {
+             background-color: #991b1b; /* Dark red on hover for close */
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Mock Notification Banner -->
+    <div id="mock-notification" class="fixed top-4 right-4 z-[1000] w-96 p-4 rounded-xl shadow-xl text-white transition-opacity duration-300 opacity-0 pointer-events-none">
+        <!-- Content injected here -->
+    </div>
+
+    <!-- Collapsible Sidebar / Toolbar -->
+    <div id="sidebar" class="sidebar">
+        <!-- Logo and Toggle -->
+        <div class="mb-8 px-4 flex items-center justify-center relative">
+            <div id="sidebar-logo" class="text-xl font-extrabold text-white tracking-widest transition-opacity duration-300">
+                <span class="text-emerald-400">Q</span><span class="sidebar-item-text">CONNECT</span>
+            </div>
+            <!-- Sidebar Toggle Button (Hidden but keeps position for aesthetic) -->
+            <div id="sidebar-toggle" class="absolute right-[-2.5rem] top-1/2 transform -translate-y-1/2 bg-gray-700 p-2 rounded-full text-gray-300 hover:text-white hover:bg-gray-600 transition-all shadow-lg pointer-events-none">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+                </svg>
+            </div>
+        </div>
+
+        <!-- Menu Items (Navigation) - Populated by JS -->
+        <div id="nav-links-container" class="flex flex-col space-y-2 flex-grow">
+            <!-- Content will be injected here by JS -->
+        </div>
+        
+        <!-- Bottom Items (Settings/Account) - Populated by JS -->
+        <div id="nav-bottom-container" class="mt-auto pt-4 border-t border-gray-700">
+             <!-- Content will be injected here by JS -->
+        </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div id="main-content" class="relative">
+        <!-- The main application container, which wraps all dynamic content -->
+        <div id="main-app-container" class="vpn-app p-6 md:p-8">
+            <!-- This div holds the content of the current view (Main, Dashboard, Settings, etc.) -->
+            <div id="current-view" class="flex flex-col flex-grow">
+                <!-- Content will be injected here by JavaScript -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Browser Component - Full viewport overlay over main content area -->
+    <div id="custom-browser" class="transition-opacity duration-300">
+        <!-- Browser Toolbar -->
+        <div class="browser-toolbar flex items-center justify-between p-3 border-b border-gray-700">
+            <div class="flex items-center space-x-2 w-full">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-1.343 3-3s-1.343-3-3-3m0 3h.01" /></svg>
+                
+                <input type="text" id="browser-url" value="https://secure-browse.qconnect.net" class="w-full p-2 rounded-full bg-gray-700 text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-emerald-500 text-sm font-mono" placeholder="Enter URL...">
+                <button id="browser-go" class="ml-2 p-2 bg-emerald-600 rounded-full text-white hover:bg-emerald-500 transition" title="Go">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+                </button>
+            </div>
+            
+            <!-- Window Controls - Added browser-control-button class for targeting -->
+            <div class="flex space-x-2 ml-4">
+                <button id="browser-fullscreen" class="browser-control-button p-2 rounded-lg text-gray-400 hover:bg-gray-700 transition" title="Toggle Fullscreen">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-5v4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 0h-4m4 0l-5-5" /></svg>
+                </button>
+                <button id="browser-close" class="browser-control-button p-2 rounded-lg text-red-400 transition" title="Close Browser">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Browser Content Area (Mock Page) -->
+        <div id="browser-content-container" class="browser-content flex-grow flex flex-col justify-center items-center p-8 overflow-y-auto">
+             <!-- Dynamic content (Welcome or Error) is rendered here -->
+            <h2 id="browser-content-header" class="text-3xl font-bold mb-4"></h2>
+            <div id="browser-content-main" class="flex flex-col justify-center items-center w-full max-w-lg">
+                <!-- Initial content/error/page will be injected here -->
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Location Selection Modal -->
+    <div id="location-modal" class="location-modal">
+        <div class="vpn-app p-6 md:p-8 rounded-xl w-11/12 max-w-lg md:max-w-xl self-start mt-8">
+            <!-- Modal Header -->
+            <div class="flex justify-between items-center border-b border-gray-700 pb-4 mb-4">
+                <h2 class="text-xl font-bold text-white">Select Location</h2>
+                <button id="close-modal" class="text-gray-400 hover:text-white transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Search Bar (Mock) -->
+            <div class="mb-4">
+                <input type="text" id="location-search" placeholder="Search locations..." class="w-full p-3 rounded-lg bg-gray-700 text-white placeholder-gray-400 focus:ring-emerald-500 focus:ring-2 focus:outline-none">
+            </div>
+
+            <!-- Location List Container -->
+            <div id="location-list" class="space-y-2 max-h-96 overflow-y-auto pr-2">
+                <!-- Location items will be injected here by JS -->
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        // --- DATA ---
+        let isConnected = false;
+        let isConnecting = false; // NEW STATE
+        let isQuickConnectEnabled = false; // NEW STATE
+        let isSidebarOpen = false;
+        let isBrowserOpen = false;
+        let isBrowserFullscreen = false;
+        let selectedLocationId = 'best'; // Default selected location
+        let currentView = 'main'; // Initial view
+        let currentBrowserUrl = 'https://secure-browse.qconnect.net';
+
+        // --- NAVIGATION STRUCTURE (60+ items) ---
+        const allNavItems = [
+            // --- CORE ---
+            { id: 'main', title: 'Connect', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />', position: 'top', defaultActive: true, group: 'Core' },
+            { id: 'stats', title: 'Stats & Logs', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14" />', position: 'top', group: 'Core' },
+            { id: 'privacy', title: 'Privacy Tools', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V4m0 8v4m0 4v2" />', position: 'top', group: 'Core' },
+
+            // --- SECURITY & PRIVACY FEATURES (Group 1) ---
+            { id: 'security-firewall', title: 'Advanced Firewall', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 1.657-3 3-3 3s3 1.343 3 3m0-6V5m0 12v2m0 0H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-7z" />', position: 'top', group: 'Security' },
+            { id: 'security-r.o.b.e.r.t.', title: 'R.O.B.E.R.T. Filters', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-1.343 3-3s-1.343-3-3-3m0 3h.01" />', position: 'top', group: 'Security' },
+            { id: 'security-antimalware', title: 'Anti-Malware Scan', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />', position: 'top', group: 'Security' },
+            { id: 'security-spoof', title: 'GPS Spoofer', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />', position: 'top', group: 'Security' },
+            { id: 'security-doublehop', title: 'Double Hop', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />', position: 'top', group: 'Security' },
+            { id: 'security-portforward', title: 'Port Forwarding', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v4m0 0h4m-4 0l-1-1m1 1l-1 1m12-4v4m0 0h-4m4 0l1-1m-1 1l1 1M4 20h16a2 2 0 002-2V6a2 2 0 00-2-2H4a2 2 0 00-2 2v12a2 2 0 002 2z" />', position: 'top', group: 'Security' },
+            { id: 'security-privateip', title: 'Private IP Allocation', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2v5.5m-5 0v.5m0 0h.01M7 9v4m-2 4h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />', position: 'top', group: 'Security' },
+            { id: 'security-tunneling', title: 'Advanced Split Tunnel', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 14v4a2 2 0 002 2h12a2 2 0 002-2v-4M4 10h16M4 6h16M4 3h16" />', position: 'top', group: 'Security' },
+            { id: 'security-p2p', title: 'P2P Settings', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />', position: 'top', group: 'Security' },
+            { id: 'security-obfuscation', title: 'Traffic Obfuscation', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 11c0 2.209 1.791 4 4 4s4-1.791 4-4m0 8h-4m-2 0h8m-4 0v-2" />', position: 'top', group: 'Security' },
+            
+            // --- CONNECTION & NETWORKING (Group 2) ---
+            { id: 'conn-protocol', title: 'Protocol Settings', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4" />', position: 'top', group: 'Connection' },
+            { id: 'conn-wireguard', title: 'WireGuard Config', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16" />', position: 'top', group: 'Connection' },
+            { id: 'conn-openvpn', title: 'OpenVPN Config', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10H4M4 14h10M4 18h16M4 6h16" />', position: 'top', group: 'Connection' },
+            { id: 'conn-stealth', title: 'Stealth Mode', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.417a2.193 2.193 0 00-1.242-1.242A20.292 20.292 0 0012 2.182" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.18 12a20.292 20.292 0 004.29 7.42c1.242 1.242 2.784 1.838 4.385 1.838s3.143-.596 4.385-1.838a20.292 20.292 0 004.29-7.42M12 21.818V12" />', position: 'top', group: 'Connection' },
+            { id: 'conn-dns', title: 'Custom DNS', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12V6a3 3 0 116 0v6m-4 5h-4m-2 0h8m-4 0v-2" />', position: 'top', group: 'Connection' },
+            { id: 'conn-nat', title: 'NAT Firewall', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-1.343 3-3s-1.343-3-3-3m0 3h.01" />', position: 'top', group: 'Connection' },
+            { id: 'conn-proxy', title: 'Proxy Gateway', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 10H4M4 14h10M4 18h16M4 6h16" />', position: 'top', group: 'Connection' },
+            { id: 'conn-tether', title: 'VPN Tethering', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />', position: 'top', group: 'Connection' },
+            { id: 'conn-autoresolve', title: 'Auto-Resolve Settings', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M4 11h16M4 15h16M4 19h16" />', position: 'top', group: 'Connection' },
+            { id: 'conn-ipv6', title: 'IPv6 Support', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14h.01M16 14h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />', position: 'top', group: 'Connection' },
+            { id: 'conn-multihop', title: 'Multi-Hop Setup', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 1.657-3 3-3 3s3 1.343 3 3m0-6V5m0 12v2m0 0H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-7z" />', position: 'top', group: 'Connection' },
+
+            // --- UTILITY & DIAGNOSTICS (Group 3) ---
+            { id: 'util-diagnostic', title: 'Diagnostic Tools', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-4m0 0a3 3 0 016 0v4m0 0h-6m6 0h6m-12 0H3" />', position: 'top', group: 'Utility' },
+            { id: 'util-support', title: 'Support Center', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />', position: 'top', group: 'Utility' },
+            { id: 'util-updates', title: 'Software Updates', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.91 8.91 0 0112 21a9 9 0 01-7.76-4.58M4.42 16.63A8 8 0 114.3 8.35M9 5v4m0 0v-4" />', position: 'top', group: 'Utility' },
+            { id: 'util-shortcuts', title: 'Quick Shortcuts', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 0h3m-3 0h-3m3 3a5 5 0 015 5v7m-10-7a5 5 0 005 5v7m-5 0h10" />', position: 'top', group: 'Utility' },
+            { id: 'util-history', title: 'Connection History', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />', position: 'top', group: 'Utility' },
+            { id: 'util-notification', title: 'Notifications', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-2.81A2 2 0 0018 13v-3a6 6 0 10-12 0v3a2 2 0 00.405 1.19l-1.405 2.81h5zm3-1h-6m-4 4h10" />', position: 'top', group: 'Utility' },
+            { id: 'util-speedtest', title: 'Speed Test', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14" />', position: 'top', group: 'Utility' },
+            { id: 'util-billing', title: 'Billing & Invoices', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m0 0h2m0 0h10a2 2 0 002-2v-6a2 2 0 00-2-2H9.5M9.5 9A1.5 1.5 0 0111 7.5M11 7.5v-1a1 1 0 00-1-1H5a1 1 0 00-1 1v1M15 11h.01M18 11h.01" />', position: 'top', group: 'Utility' },
+            { id: 'util-affiliate', title: 'Affiliate Program', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-3m-6 0h-2m2 0v-2m0 0h-2m-2 0h-2m-2 0h-2M12 10a5 5 0 01-5 5v-1m5 1a5 5 0 005-5v-1" />', position: 'top', group: 'Utility' },
+            { id: 'util-referral', title: 'Referral System', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v4m-2 4h4m0-4l-4 4-4-4m4 4v-4m-2-4h4m0 4l-4-4-4 4m4-4v4" />', position: 'top', group: 'Utility' },
+            { id: 'util-language', title: 'Language Selector', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.06 6.64l4.27 4.27M16 12a4 4 0 11-8 0 4 4 0 018 0z" />', position: 'top', group: 'Utility' },
+            { id: 'util-themes', title: 'App Themes', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM15 7v14M9 7v14M5 7h14" />', position: 'top', group: 'Utility' },
+            { id: 'util-feedback', title: 'Send Feedback', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />', position: 'top', group: 'Utility' },
+            
+            // --- EXPERIMENTAL & ADVANCED (Group 4) ---
+            { id: 'adv-quantum', title: 'Quantum Encryption', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.417a2.193 2.193 0 00-1.242-1.242A20.292 20.292 0 0012 2.182" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.18 12a20.292 20.292 0 004.29 7.42c1.242 1.242 2.784 1.838 4.385 1.838s3.143-.596 4.385-1.838a20.292 20.292 0 004.29-7.42M12 21.818V12" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-multivpn', title: 'Multi-VPN Cascade', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 1.657-3 3-3 3s3 1.343 3 3m0-6V5m0 12v2m0 0H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-7z" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-tor', title: 'Onion Routing (TOR)', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16H3a1 1 0 01-1-1v-4a1 1 0 011-1h1m11 0h1a1 1 0 011 1v4a1 1 0 01-1 1h-1m-7 0h4m-4 0v-4m4 4v-4m-4 4h4" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-meshnet', title: 'Meshnet Configuration', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 1.657-3 3-3 3s3 1.343 3 3m0-6V5m0 12v2m0 0H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-7z" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-crypto', title: 'Crypto Wallet Protection', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V4m0 8v4m0 4v2" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-virtualdesktop', title: 'Virtual Desktop Access', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14h.01M16 14h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-macro', title: 'Automation Macros', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V4m0 8v4m0 4v2" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-vms', title: 'Virtual Machine Security', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 1.657-3 3-3 3s3 1.343 3 3m0-6V5m0 12v2m0 0H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-7z" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-api', title: 'External API Hooks', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 1.657-3 3-3 3s3 1.343 3 3m0-6V5m0 12v2m0 0H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-7z" />', position: 'top', group: 'Advanced' },
+            { id: 'adv-cloud', title: 'Cloud Integration', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 1.657-3 3-3 3s3 1.343 3 3m0-6V5m0 12v2m0 0H5a2 2 0 01-2-2V5a2 2 0 012-2h14a2 2 0 012 2v14a2 2 0 01-2 2h-7z" />', position: 'top', group: 'Advanced' },
+
+            // --- USER & SYSTEM (Bottom Group) ---
+            { id: 'account', title: 'Account', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />', position: 'bottom', group: 'User' },
+            { id: 'settings', title: 'Settings', icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.942 3.313.823 2.306 2.306a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.942 1.543-.823 3.313-2.306 2.306a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.942-3.313-.823-2.306-2.306a1.724 1.724 0 002.573-1.066z" /> <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />', position: 'bottom', group: 'User' },
+        ];
+
+
+        // Expanded list of mock locations (unchanged)
+        const allLocations = [
+            { id: 'best', name: 'Best Location', ip: 'Auto', flag: '⭐', isBest: true, latency: 'Auto-Select' },
+            { id: 'nyc', name: 'New York, USA', ip: '198.51.100.8', flag: '🇺🇸', isBest: false, latency: '25 ms' },
+            { id: 'chi', name: 'Chicago, USA', ip: '198.51.100.9', flag: '🇺🇸', isBest: false, latency: '35 ms' },
+            { id: 'tor', name: 'Toronto, CAN', ip: '192.0.2.10', flag: '🇨🇦', isBest: false, latency: '40 ms' },
+            { id: 'mex', name: 'Mexico City, MEX', ip: '203.0.113.10', flag: '🇲🇽', isBest: false, latency: '65 ms' },
+            { id: 'lon', name: 'London, UK', ip: '203.0.113.19', flag: '🇬🇧', isBest: false, latency: '60 ms' },
+            { id: 'ams', name: 'Amsterdam, NL', ip: '172.31.255.48', flag: '🇳🇱', isBest: false, latency: '72 ms' },
+            { id: 'fra', name: 'Frankfurt, DE', ip: '172.31.200.1', flag: '🇩🇪', isBest: false, latency: '75 ms' },
+            { id: 'par', name: 'Paris, FR', ip: '198.18.0.1', flag: '🇫🇷', isBest: false, latency: '80 ms' },
+            { id: 'mad', name: 'Madrid, ES', ip: '10.0.0.1', flag: '🇪🇸', isBest: false, latency: '95 ms' },
+            { id: 'sto', name: 'Stockholm, SE', ip: '103.20.10.1', flag: '🇸🇪', isBest: false, latency: '88 ms' },
+            { id: 'zur', name: 'Zurich, CH', ip: '103.20.10.2', flag: '🇨🇭', isBest: false, latency: '70 ms' },
+            { id: 'war', name: 'Warsaw, PL', ip: '103.20.10.3', flag: '🇵🇱', isBest: false, latency: '110 ms' },
+            { id: 'rom', name: 'Rome, IT', ip: '103.20.10.4', flag: '🇮🇹', isBest: false, latency: '105 ms' },
+            { id: 'ath', name: 'Athens, GR', ip: '103.20.10.5', flag: '🇬🇷', isBest: false, latency: '130 ms' },
+            { id: 'dubl', name: 'Dublin, IE', ip: '103.20.10.6', flag: '🇮🇪', isBest: false, latency: '68 ms' },
+            { id: 'oslo', name: 'Oslo, NO', ip: '103.20.10.7', flag: '🇳🇴', isBest: false, latency: '85 ms' },
+            { id: 'tok', name: 'Tokyo, JP', ip: '203.0.113.100', flag: '🇯🇵', isBest: false, latency: '180 ms' },
+            { id: 'syd', name: 'Sydney, AU', ip: '192.0.2.20', flag: '🇦🇺', isBest: false, latency: '220 ms' },
+            { id: 'sin', name: 'Singapore, SGP', ip: '192.0.2.21', flag: '🇸🇬', isBest: false, latency: '150 ms' },
+            { id: 'hkg', name: 'Hong Kong, HKG', ip: '192.0.2.22', flag: '🇭🇰', isBest: false, latency: '160 ms' },
+            { id: 'mub', name: 'Mumbai, IND', ip: '192.0.2.23', flag: '🇮🇳', isBest: false, latency: '190 ms' },
+            { id: 'seo', name: 'Seoul, KOR', ip: '192.0.2.24', flag: '🇰🇷', isBest: false, latency: '175 ms' },
+            { id: 'jkt', name: 'Jakarta, IDN', ip: '192.0.2.25', flag: '🇮🇩', isBest: false, latency: '210 ms' },
+            { id: 'bkk', name: 'Bangkok, THA', ip: '192.0.2.26', flag: '🇹🇭', isBest: false, latency: '200 ms' },
+            { id: 'vie', name: 'Ho Chi Minh, VNM', ip: '192.0.2.27', flag: '🇻🇳', isBest: false, latency: '230 ms' },
+            { id: 'sao', name: 'São Paulo, BR', ip: '203.0.113.50', flag: '🇧🇷', isBest: false, latency: '120 ms' },
+            { id: 'bue', name: 'Buenos Aires, AR', ip: '203.0.113.51', flag: '🇦🇷', isBest: false, latency: '145 ms' },
+            { id: 'lim', name: 'Lima, PER', ip: '203.0.113.52', flag: '🇵🇪', isBest: false, latency: '135 ms' },
+            { id: 'bog', name: 'Bogotá, COL', ip: '203.0.113.53', flag: '🇨🇴', isBest: false, latency: '110 ms' },
+            { id: 'joh', name: 'Johannesburg, ZA', ip: '198.18.0.20', flag: '🇿🇦', isBest: false, latency: '280 ms' },
+            { id: 'dub', name: 'Dubai, UAE', ip: '198.18.0.21', flag: '🇦🇪', isBest: false, latency: '140 ms' },
+            { id: 'cai', name: 'Cairo, EGY', ip: '198.18.0.22', flag: '🇪🇬', isBest: false, latency: '185 ms' },
+            { id: 'nrb', name: 'Nairobi, KEN', ip: '198.18.0.23', flag: '🇰🇪', isBest: false, latency: '250 ms' },
+        ];
+
+
+        // --- UI ELEMENTS (Global References) ---
+        const sidebar = document.getElementById('sidebar');
+        const sidebarToggle = document.getElementById('sidebar-toggle');
+        const sidebarLogo = document.getElementById('sidebar-logo');
+        const locationModal = document.getElementById('location-modal');
+        const locationListContainer = document.getElementById('location-list');
+        const locationSearch = document.getElementById('location-search');
+        const currentViewContainer = document.getElementById('current-view');
+
+        const customBrowser = document.getElementById('custom-browser');
+        const browserCloseBtn = document.getElementById('browser-close');
+        const browserFullscreenBtn = document.getElementById('browser-fullscreen');
+        const browserUrlInput = document.getElementById('browser-url');
+        const browserGoBtn = document.getElementById('browser-go');
+        const browserContentHeader = document.getElementById('browser-content-header');
+        const browserContentMain = document.getElementById('browser-content-main');
+        const mockNotification = document.getElementById('mock-notification');
+
+
+        // --- CORE LOGIC HANDLERS ---
+        
+        function showMockNotification(message, type = 'success') {
+            const colors = {
+                success: 'bg-emerald-600',
+                error: 'bg-red-600',
+                info: 'bg-blue-600'
+            };
+            
+            // Set styles and message
+            mockNotification.className = `fixed top-4 right-4 z-[1000] w-96 p-4 rounded-xl shadow-xl text-white transition-opacity duration-300 opacity-100 ${colors[type]}`;
+            mockNotification.textContent = message;
+
+            // Hide after 3 seconds
+            setTimeout(() => {
+                mockNotification.classList.remove('opacity-100');
+                mockNotification.classList.add('opacity-0');
+            }, 3000);
+        }
+
+        function handleMockAction(e) {
+            const target = e.currentTarget;
+            const action = target.dataset.action || 'Unknown Action';
+            const type = target.dataset.type || 'info';
+            
+            if (target.tagName === 'BUTTON') {
+                showMockNotification(`Action triggered: ${action}`, type);
+            } else if (target.tagName === 'INPUT' && target.type === 'checkbox') {
+                const labelElement = target.closest('.flex').querySelector('p');
+                const label = labelElement ? labelElement.textContent : 'Feature';
+                const state = target.checked ? 'Enabled' : 'Disabled';
+                showMockNotification(`${label} ${state}`, 'info');
+            }
+        }
+
+
+        function getActiveLocation(isConnectionActive) {
+            const selectedDef = allLocations.find(loc => loc.id === selectedLocationId) || allLocations[0];
+
+            if (!isConnectionActive) {
+                return selectedDef;
+            }
+            
+            if (selectedDef.isBest) {
+                const nonBestLocations = allLocations.filter(loc => !loc.isBest);
+                const fastest = nonBestLocations.filter(loc => loc.latency && loc.latency.includes('ms'))
+                                               .sort((a, b) => parseInt(a.latency) - parseInt(b.latency))[0];
+                return fastest || allLocations.find(loc => loc.id === 'nyc');
+            } else {
+                return selectedDef;
+            }
+        }
+
+        function handleToggleConnection(e) {
+            const button = document.getElementById('toggle-button');
+            
+            if (!button) {
+                console.error("Connect button not found.");
+                return;
+            }
+
+            // PREVENT CLICKS WHILE CONNECTING
+            if (isConnecting) {
+                showMockNotification('Connection process already running...', 'info');
+                return;
+            }
+            
+            // Click animation
+            button.classList.add('click-pulse');
+            setTimeout(() => button.classList.remove('click-pulse'), 200);
+
+            if (isConnected) {
+                // DISCONNECT (Instant)
+                isConnected = false;
+                renderCurrentView(); 
+                console.log('Disconnecting...');
+                showMockNotification('Disconnected.', 'error');
+            } else {
+                // CONNECT (Delayed or Instant)
+                const activeLocation = getActiveLocation(true);
+                
+                if (isQuickConnectEnabled) {
+                    // INSTANT CONNECTION
+                    isConnected = true;
+                    renderCurrentView(); 
+                    console.log(`Instantly connected to ${activeLocation.name}`);
+                    showMockNotification(`Connected to ${activeLocation.name}! (Quick Connect)`, 'success');
+                } else {
+                    // DELAYED CONNECTION (10 seconds)
+                    isConnecting = true;
+                    renderCurrentView();
+                    console.log(`Starting 10-second connection to ${activeLocation.name}...`);
+                    showMockNotification(`Attempting connection to ${activeLocation.name}... (10s delay)`, 'info');
+
+                    setTimeout(() => {
+                        isConnecting = false;
+                        isConnected = true;
+                        renderCurrentView(); 
+                        console.log(`Connected after delay to ${activeLocation.name}`);
+                        showMockNotification(`Connected to ${activeLocation.name}! (Delayed)`, 'success');
+                    }, 10000); // 10 seconds delay
+                }
+            }
+        }
+
+        function handleLocationPickerClick() {
+            if (!isConnected) { 
+                renderLocationList('');
+                locationModal.classList.add('active');
+                if (locationSearch) {
+                    locationSearch.value = ''; 
+                    locationSearch.focus();
+                }
+            } else {
+                showMockNotification("Cannot change location while connected. Disconnect first.", 'error');
+            }
+        }
+
+        function selectLocation(id) {
+            selectedLocationId = id;
+            locationModal.classList.remove('active');
+            renderCurrentView();
+        }
+        
+        // --- BROWSER FUNCTIONS ---
+        function loadBrowserUrl(url) {
+            currentBrowserUrl = url;
+            browserUrlInput.value = url;
+            
+            let hostname = 'Secure Browse';
+            let contentHtml = ''; 
+            let fullUrl = url.trim();
+            
+            let securityStatus = isConnected ? 
+                '<span class="text-emerald-400 font-semibold">Protected & Isolated</span>' :
+                '<span class="text-red-400 font-semibold">UNPROTECTED</span>';
+
+            // 1. Check for simple domain or invalid URL (trigger DNS error)
+            if (!fullUrl.startsWith('http://') && !fullUrl.startsWith('https://')) {
+                hostname = fullUrl;
+                browserContentHeader.textContent = `DNS Resolution Error`;
+                
+                contentHtml = `
+                    <div class="text-center p-8 rounded-xl bg-red-900/40 text-red-300 border border-red-800 shadow-xl w-full">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 mx-auto mb-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.3 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <h3 class="text-2xl font-bold mb-2">DNS_PROBE_FINISHED_NXDOMAIN</h3>
+                        <p class="text-base mb-4 text-gray-300">Could not resolve the IP address for <strong>${fullUrl}</strong>.</p>
+                        <p class="text-sm text-gray-400">This simulated error indicates the domain name cannot be resolved in this environment.</p>
+                        <div class="mt-4 p-3 bg-gray-800 rounded-lg">
+                           <p class="text-sm">Current VPN Status: ${securityStatus}</p>
+                        </div>
+                    </div>
+                `;
+            } else {
+                // 2. Simulate successful loading
+                try {
+                    const urlObj = new URL(fullUrl.startsWith('http') ? fullUrl : `https://${fullUrl}`);
+                    hostname = urlObj.hostname;
+                } catch (e) {
+                    hostname = fullUrl.length > 30 ? fullUrl.substring(0, 27) + '...' : fullUrl;
+                }
+                
+                browserContentHeader.textContent = `Content for ${hostname}`;
+                
+                contentHtml = `
+                    <p class="text-lg text-center max-w-lg mb-4 text-gray-300">This simulates loading content from <strong>${fullUrl}</strong>.</p>
+                    <p class="text-lg text-center max-w-lg text-gray-400">All traffic is mock-routed through QConnect VPN.</p>
+                    <div class="mt-8 p-6 bg-gray-800 rounded-lg border border-gray-700 text-sm w-full">
+                        <p>Status: ${securityStatus}</p>
+                        <p>Current Server: <span id="browser-server-name-dynamic" class="font-mono"></span></p>
+                    </div>
+                `;
+            }
+            
+            browserContentMain.innerHTML = contentHtml;
+            updateBrowserUI();
+        }
+
+        function handleGoClick() {
+            let url = browserUrlInput.value.trim();
+            loadBrowserUrl(url);
+        }
+        
+        function finalizeOpenBrowser() {
+            isBrowserOpen = true;
+            customBrowser.classList.add('active');
+            // Check sidebar state and adjust browser position
+            customBrowser.style.left = isSidebarOpen ? '16rem' : '4rem'; 
+            
+            // Update browser UI elements based on current status
+            updateBrowserUI(); 
+            loadBrowserUrl(currentBrowserUrl); // Reload current URL content
+        }
+
+        /**
+         * Launches the Secure Browser instantly, regardless of connection status.
+         */
+        function openBrowser(e) {
+            // Launch secure browser immediately, regardless of connection status, as requested.
+            finalizeOpenBrowser();
+            if (!isConnected) {
+                showMockNotification('Secure Browser launched (UNPROTECTED - VPN Disconnected).', 'error');
+            } else {
+                showMockNotification('Secure Browser launched (Protected).', 'success');
+            }
+        }
+
+        function closeBrowser() {
+            isBrowserOpen = false;
+            customBrowser.classList.remove('active');
+            // Ensure fullscreen is off when closing and reset sidebar visibility if necessary
+            if (isBrowserFullscreen) {
+                isBrowserFullscreen = false;
+                customBrowser.classList.remove('fullscreen');
+                sidebar.style.opacity = 1;
+                sidebar.style.pointerEvents = 'auto';
+                customBrowser.style.left = isSidebarOpen ? '16rem' : '4rem';
+                // Reset the fullscreen button icon state
+                const svgPath = browserFullscreenBtn.querySelector('svg path');
+                if (svgPath) {
+                    const iconPath = 'M4 8V4m0 0h4M4 4l5 5m11-5v4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 0h-4m4 0l-5-5';
+                    svgPath.setAttribute('d', iconPath);
+                }
+
+            }
+        }
+
+        function toggleBrowserFullscreen() {
+            isBrowserFullscreen = !isBrowserFullscreen;
+            customBrowser.classList.toggle('fullscreen', isBrowserFullscreen);
+            
+            // Toggle sidebar visibility and interaction
+            sidebar.style.opacity = isBrowserFullscreen ? 0 : 1;
+            sidebar.style.pointerEvents = isBrowserFullscreen ? 'none' : 'auto';
+
+            // Adjust browser position
+            if (isBrowserFullscreen) {
+                customBrowser.style.left = '0';
+            } else {
+                customBrowser.style.left = isSidebarOpen ? '16rem' : '4rem';
+            }
+
+            const svgPath = browserFullscreenBtn.querySelector('svg path');
+            if (svgPath) {
+                 const iconPath = isBrowserFullscreen ? 
+                    'M8 4H4v4m12 0h4V4m0 16h-4v-4m-8 4H4v-4' : // Mock restore
+                    'M4 8V4m0 0h4M4 4l5 5m11-5v4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 0h-4m4 0l-5-5'; // Mock maximize
+                 svgPath.setAttribute('d', iconPath);
+            }
+        }
+
+        function updateBrowserUI() {
+            const activeLocation = getActiveLocation(true);
+            const serverName = isConnected ? 
+                `${activeLocation.name} (${activeLocation.latency || 'Secure'})` : 
+                'Not Connected (Local Tunnel)';
+            
+            const serverNameElement = document.getElementById('browser-server-name-dynamic');
+            if (serverNameElement) {
+                serverNameElement.textContent = serverName;
+            }
+        }
+
+
+        // --- VIEW RENDERING FUNCTIONS ---
+        
+        function renderMockButton(text, bgColor = 'bg-gray-700', action = 'Button Clicked', type = 'info') {
+             return `<button data-action="${action}" data-type="${type}" class="w-full ${bgColor} p-3 rounded-xl text-white font-medium hover:opacity-90 transition shadow-md">${text}</button>`;
+        }
+        
+        function attachMockListeners() {
+            // Attach listeners to newly rendered content
+            currentViewContainer.querySelectorAll('button').forEach(button => {
+                // Exclude main app buttons handled by specific logic
+                if (!['toggle-button', 'location-picker', 'launch-browser'].includes(button.id)) {
+                    button.addEventListener('click', handleMockAction);
+                }
+            });
+            currentViewContainer.querySelectorAll('input[type="checkbox"]').forEach(input => {
+                input.addEventListener('change', handleMockAction);
+            });
+        }
+        
+
+        function renderMainView() {
+            const displayLocation = allLocations.find(loc => loc.id === selectedLocationId);
+            const activeLocation = getActiveLocation(isConnected);
+
+            let buttonClass;
+            let buttonTextContent;
+            let buttonIconPath;
+            let buttonDisabled = isConnecting; 
+
+            if (isConnecting) {
+                buttonClass = 'connecting';
+                buttonTextContent = 'CONNECTING...';
+                // Mock spinner icon
+                buttonIconPath = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />`; 
+            } else if (isConnected) {
+                buttonClass = 'connected';
+                buttonTextContent = 'DISCONNECT';
+                buttonIconPath = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0v4h1a2 2 0 012 2v7a2 2 0 01-2 2H7a2 2 0 01-2-2v-7a2 2 0 012-2h1z" />`;
+            } else {
+                buttonClass = 'disconnected';
+                buttonTextContent = 'CONNECT';
+                buttonIconPath = `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />`;
+            }
+            
+            const statusLabelColor = isConnecting ? 'text-yellow-400' : (isConnected ? 'text-emerald-400' : 'text-red-400');
+            const statusDotColor = isConnecting ? 'bg-yellow-500' : (isConnected ? 'bg-emerald-500' : 'bg-red-500');
+            const statusLabelText = isConnecting ? 'Status: Connecting' : (isConnected ? 'Status: Connected' : 'Status: Disconnected');
+            
+            const locationIconPath = displayLocation.isBest ? 
+                `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.222a.5.5 0 01.902 0l1.417 4.54a.5.5 0 00.395.286l4.908.48a.5.5 0 01.278.85l-3.804 3.195a.5.5 0 00-.147.464l1.173 4.67a.5.5 0 01-.734.537l-4.14-2.508a.5.5 0 00-.518 0l-4.14 2.508a.5.5 0 01-.734-.537l1.173-4.67a.5.5 0 00-.147-.464L3.05 8.388a.5.5 0 01.278-.85l4.908-.48a.5.5 0 00.395-.286l1.417-4.54z" />` :
+                `<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />`;
+            
+            const locationIconColor = displayLocation.isBest ? 'text-yellow-400' : 'text-emerald-400';
+
+            // HTML for the main connection view
+            const html = `
+                <div class="flex flex-col mb-6">
+                    <div class="flex items-baseline space-x-2">
+                        <h1 class="text-lg font-semibold text-white">VPN Connection</h1>
+                        <span class="text-xs text-yellow-500">(Currently DNS filter service and VPN in development, may not work)</span>
+                    </div>
+                </div>
+
+                <!-- Connection Status Panel -->
+                <div class="bg-gray-800 p-4 rounded-xl mb-6 shadow-lg border border-gray-700">
+                    <div class="flex justify-between items-center mb-2">
+                        <span id="status-label" class="text-sm font-semibold uppercase ${statusLabelColor}">${statusLabelText}</span>
+                        <div id="status-dot" class="status-dot ${statusDotColor}"></div>
+                    </div>
+                    <div class="text-xs text-gray-500">
+                        <p>Your IP: <span id="public-ip" class="text-gray-300 font-mono">${isConnected ? activeLocation.ip : '192.168.1.1 (Local)'}</span></p>
+                        <p>Location: <span id="current-location" class="text-gray-300">${isConnected ? activeLocation.name : `${displayLocation.name} (Not Connected)`}</span></p>
+                    </div>
+                </div>
+
+                <!-- Connection Button (The BIG fancy one) - Centered in remaining space -->
+                <div class="flex justify-center my-8 flex-grow items-center">
+                    <button id="toggle-button" class="connect-button ${buttonClass} rounded-full flex flex-col items-center justify-center text-white text-3xl font-bold shadow-xl cursor-pointer" ${buttonDisabled ? 'disabled' : ''}>
+                        <svg id="button-icon" xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            ${buttonIconPath}
+                        </svg>
+                        <span id="button-text">${buttonTextContent}</span>
+                    </button>
+                </div>
+
+                <!-- Location Picker Button -->
+                <div class="mb-6">
+                    <button id="location-picker" class="location-button w-full bg-gray-700 p-3 rounded-xl flex justify-between items-center text-white font-medium shadow-md">
+                        <div class="flex items-center space-x-3">
+                            <svg id="location-icon" xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 ${locationIconColor}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                ${locationIconPath}
+                            </svg>
+                            <span id="location-name">${displayLocation.name}</span>
+                            <span id="location-flag" class="text-xl">${displayLocation.flag}</span>
+                        </div>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Feature Toggle Card (Firewall and Quick Connect) -->
+                <div class="grid grid-cols-1 gap-4">
+                    <div class="bg-gray-800 p-3 rounded-xl shadow-lg border border-gray-700 space-y-3">
+                        <div class="flex justify-between items-center">
+                            <p class="text-sm font-semibold text-white">Firewall / Kill Switch</p>
+                            <label class="switch">
+                                <input type="checkbox" id="firewall-toggle" data-action="Toggle Firewall/Kill Switch" checked>
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                        <div class="border-t border-gray-700 pt-3 flex justify-between items-center">
+                            <p class="text-sm font-semibold text-white">Quick Connect Override</p>
+                            <label class="switch">
+                                <input type="checkbox" id="quick-connect-toggle" data-action="Toggle Quick Connect Override" ${isQuickConnectEnabled ? 'checked' : ''}>
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                        <p class="text-xs text-gray-400 mt-1">Quick Connect forces instant transition, bypassing development delay.</p>
+                    </div>
+                </div>
+            `;
+            
+            currentViewContainer.innerHTML = html;
+            const toggleButton = document.getElementById('toggle-button');
+            const locationPicker = document.getElementById('location-picker');
+            const firewallToggle = document.getElementById('firewall-toggle');
+            const quickConnectToggle = document.getElementById('quick-connect-toggle');
+
+            if (toggleButton) toggleButton.addEventListener('click', handleToggleConnection);
+            if (locationPicker) locationPicker.addEventListener('click', handleLocationPickerClick);
+            if (firewallToggle) firewallToggle.addEventListener('change', handleMockAction);
+            
+            if (quickConnectToggle) {
+                quickConnectToggle.addEventListener('change', (e) => {
+                    isQuickConnectEnabled = e.target.checked;
+                    handleMockAction(e); // Show notification
+                });
+            }
+        }
+
+        function renderStatsView() {
+            currentViewContainer.innerHTML = `
+                <h1 class="text-3xl font-bold text-white mb-6 border-b border-gray-700 pb-2">Stats & Logs</h1>
+                <div class="space-y-4 flex-grow">
+                    <div class="bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700">
+                        <p class="text-sm font-semibold text-emerald-400 mb-2">Last 24 Hours Traffic</p>
+                        <p class="text-4xl font-mono text-white">4.2 GB</p>
+                        <p class="text-xs text-gray-400 mt-2">12,450 threats blocked by R.O.B.E.R.T.</p>
+                    </div>
+                    
+                    <h2 class="text-xl font-semibold text-white pt-4">Log Actions</h2>
+                    <div class="space-y-2">
+                        ${renderMockButton('View Connection History', 'bg-gray-700', 'Viewing Connection History')}
+                        ${renderMockButton('Export Logs', 'bg-gray-700', 'Exporting Logs', 'success')}
+                        ${renderMockButton('Clear Statistics', 'bg-red-700', 'Statistics Cleared', 'error')}
+                    </div>
+                </div>
+            `;
+            attachMockListeners();
+        }
+
+        function renderPrivacyView() {
+            const html = `
+                <h1 class="text-3xl font-bold text-white mb-6 border-b border-gray-700 pb-2">Privacy Tools</h1>
+                <div class="space-y-4 flex-grow">
+                    <!-- Secure Browser Section -->
+                    <div class="bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700">
+                        <h2 class="text-xl font-semibold text-white mb-2">Secure Browser</h2>
+                        <p class="text-sm text-gray-400 mb-4">Launch an isolated, private browser session routed through the VPN.</p>
+                        <button id="launch-browser" class="w-full bg-emerald-600 p-3 rounded-xl text-white font-medium hover:bg-emerald-500 transition shadow-md flex items-center justify-center space-x-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M12.79 5.23l2.83 2.83-2.83 2.83-1.41-1.42 2.83-2.83-1.42-1.41zM11 11.41V14a1 1 0 01-1 1H6a1 1 0 01-1-1v-4a1 1 0 011-1h2.59l1.41 1.41zM12 4a1 1 0 00-1-1H6a3 3 0 00-3 3v8a3 3 0 003 3h8a3 3 0 003-3v-4.59l-2.41 2.41L12 10.41V4z" clip-rule="evenodd" /></svg>
+                            <span>Launch Secure Browser</span>
+                        </button>
+                    </div>
+
+                    <div class="bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700">
+                        <h2 class="text-xl font-semibold text-white mb-2">Anonymous Downloads</h2>
+                        <p class="text-sm text-gray-400 mb-4">Routes download traffic through obfuscated ports.</p>
+                        <div class="flex justify-between items-center mb-4">
+                            <p class="text-sm text-gray-300">Download Obfuscation</p>
+                            <label class="switch">
+                                <input type="checkbox" data-action="Toggle Download Obfuscation" checked>
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                        ${renderMockButton('Configure Download Paths', 'bg-blue-700', 'Configuring Download Paths')}
+                    </div>
+                </div>
+            `;
+            currentViewContainer.innerHTML = html;
+            
+            // Fix: Attach listener unconditionally for browser logic to handle connection status
+            const launchBrowserBtn = document.getElementById('launch-browser');
+            if (launchBrowserBtn) {
+                launchBrowserBtn.addEventListener('click', openBrowser);
+            }
+            attachMockListeners();
+        }
+
+        // --- DEDICATED FEATURE RENDER FUNCTIONS (60+ total) ---
+        
+        function renderContent(title, status = 'Active', description, controls = []) {
+            let controlsHtml = controls.map(control => {
+                if (control.type === 'switch') {
+                     return `
+                        <div class="flex justify-between items-center p-2 bg-gray-700 rounded-lg">
+                            <p class="text-sm text-gray-300">${control.label}</p>
+                            <label class="switch">
+                                <input type="checkbox" data-action="Toggle ${control.label}" ${control.checked ? 'checked' : ''}>
+                                <span class="slider round"></span>
+                            </label>
+                        </div>
+                    `;
+                }
+                return renderMockButton(control.label, control.color || 'bg-gray-700', control.label, control.type === 'error' ? 'error' : 'success');
+            }).join('');
+
+            return `
+                <h1 class="text-3xl font-bold text-white mb-6 border-b border-gray-700 pb-2">${title}</h1>
+                <div class="space-y-6 flex-grow">
+                    <div class="bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700">
+                        <p class="text-sm font-semibold ${status === 'Active' ? 'text-emerald-400' : 'text-yellow-400'} mb-2">Status: ${status}</p>
+                        <p class="text-sm text-gray-400">${description}</p>
+                    </div>
+                    
+                    <h2 class="text-xl font-semibold text-white pt-4">Configuration</h2>
+                    <div class="space-y-3">
+                        ${controlsHtml}
+                    </div>
+                    
+                    <h2 class="text-xl font-semibold text-white pt-4">Mock Actions</h2>
+                    <div class="grid grid-cols-2 gap-4">
+                        ${renderMockButton('Save Configuration', 'bg-blue-700', 'Configuration Saved', 'success')}
+                        ${renderMockButton('Reset to Default', 'bg-red-700/70', 'Settings Reset', 'error')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Security Features
+        function renderSecurityFirewall() { currentViewContainer.innerHTML = renderContent('Advanced Firewall', 'Active', 'Detailed control over the network traffic kill switch, including per-app exceptions.', [{type: 'switch', label: 'Enable Hard Kill Switch', checked: true}, {type: 'switch', label: 'Allow LAN Traffic', checked: false}, {label: 'Configure App Exceptions', color: 'bg-indigo-700'}]); attachMockListeners(); }
+        function renderSecurityROBERT() { currentViewContainer.innerHTML = renderContent('R.O.B.E.R.T. Filters', 'Active', 'DNS-level filtering to block malware, ads, and specific content categories.', [{type: 'switch', label: 'Block Ads & Trackers', checked: true}, {type: 'switch', label: 'Block Adult Content', checked: false}, {label: 'Manage Custom Filter Lists', color: 'bg-purple-700'}]); attachMockListeners(); }
+        function renderSecurityAntimalware() { currentViewContainer.innerHTML = renderContent('Anti-Malware Scan', 'Disabled', 'Scheduled scans for common vulnerabilities and malware signatures.', [{type: 'switch', label: 'Enable Real-time Protection', checked: false}, {label: 'Run Quick Scan Now', color: 'bg-emerald-700'}]); attachMockListeners(); }
+        function renderSecuritySpoof() { currentViewContainer.innerHTML = renderContent('GPS Spoofer', 'Active', 'Mask your device\'s physical location reported by GPS.', [{type: 'switch', label: 'Match VPN Location', checked: true}, {label: 'Set Custom Coordinates', color: 'bg-teal-700'}]); attachMockListeners(); }
+        function renderSecurityDoublehop() { currentViewContainer.innerHTML = renderContent('Double Hop', 'Active', 'Routes traffic through two different VPN servers for maximum anonymity.', [{label: 'Select Entry Server', color: 'bg-gray-600'}, {label: 'Select Exit Server', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderSecurityPortforward() { currentViewContainer.innerHTML = renderContent('Port Forwarding', 'Configured', 'Allows specific inbound connections to a client on the VPN network.', [{type: 'switch', label: 'Enable Dynamic Port', checked: true}, {label: 'View Current Port: 44158', color: 'bg-orange-700'}]); attachMockListeners(); }
+        function renderSecurityPrivateip() { currentViewContainer.innerHTML = renderContent('Private IP Allocation', 'Active', 'Access private IP resources within the VPN infrastructure.', [{type: 'switch', label: 'Static IP Enabled', checked: false}, {label: 'Request New Private IP', color: 'bg-cyan-700'}]); attachMockListeners(); }
+        function renderSecurityTunneling() { currentViewContainer.innerHTML = renderContent('Advanced Split Tunnel', 'Active', 'Granular control over which apps use the VPN and which bypass it.', [{type: 'switch', label: 'Invert Mode (Exclude Apps)', checked: true}, {label: 'Manage Application List', color: 'bg-indigo-700'}]); attachMockListeners(); }
+        function renderSecurityP2P() { currentViewContainer.innerHTML = renderContent('P2P Settings', 'Optimized', 'Configures dedicated P2P servers and security protocols.', [{type: 'switch', label: 'Optimize for Torrenting', checked: true}, {label: 'Limit P2P Speed', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderSecurityObfuscation() { currentViewContainer.innerHTML = renderContent('Traffic Obfuscation', 'Disabled', 'Masks VPN traffic to look like regular HTTPS, bypassing strict firewalls.', [{type: 'switch', label: 'Enable Stealth Mode', checked: false}, {label: 'Test Firewall Bypass', color: 'bg-pink-700'}]); attachMockListeners(); }
+
+        // Connection Features
+        function renderConnProtocol() { currentViewContainer.innerHTML = renderContent('Protocol Settings', 'WireGuard', 'Select the underlying VPN tunneling protocol.', [{label: 'Switch to OpenVPN (UDP)', color: 'bg-gray-600', type: 'info'}, {label: 'Switch to IKEv2', color: 'bg-gray-600', type: 'info'}]); attachMockListeners(); }
+        function renderConnWireguard() { currentViewContainer.innerHTML = renderContent('WireGuard Config', 'Active', 'Advanced configuration for the WireGuard protocol.', [{label: 'Regenerate Keys', color: 'bg-red-700', type: 'error'}, {label: 'View Public Key', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnOpenvpn() { currentViewContainer.innerHTML = renderContent('OpenVPN Config', 'Inactive', 'Settings for OpenVPN (TCP/UDP).', [{label: 'Import .ovpn file', color: 'bg-blue-700'}, {label: 'Default Settings', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnStealth() { currentViewContainer.innerHTML = renderContent('Stealth Mode', 'Disabled', 'Uses proprietary methods to defeat deep packet inspection (DPI).', [{type: 'switch', label: 'Enable Obfuscation', checked: false}, {label: 'Test Connection Obfuscation', color: 'bg-pink-700'}]); attachMockListeners(); }
+        function renderConnDNS() { currentViewContainer.innerHTML = renderContent('Custom DNS', 'Automatic', 'Configure third-party DNS servers or use QConnect secure DNS.', [{type: 'switch', label: 'Use Cloudflare DNS', checked: false}, {label: 'Enter Custom DNS', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnNAT() { currentViewContainer.innerHTML = renderContent('NAT Firewall', 'Active', 'Blocks unwanted incoming traffic requests.', [{type: 'switch', label: 'Enable Strict NAT', checked: true}, {label: 'View Blocked Traffic Log', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnProxy() { currentViewContainer.innerHTML = renderContent('Proxy Gateway', 'Disabled', 'Configure a SOCKS5 or HTTP proxy chain.', [{type: 'switch', label: 'Enable SOCKS5 Proxy', checked: false}, {label: 'Proxy Connection Status', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnTether() { currentViewContainer.innerHTML = renderContent('VPN Tethering', 'Inactive', 'Share your VPN connection with other devices on your local network.', [{type: 'switch', label: 'Enable WiFi Hotspot Sharing', checked: false}, {label: 'Configure SSID & Password', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnAutoresolve() { currentViewContainer.innerHTML = renderContent('Auto-Resolve Settings', 'Active', 'Defines rules for automatic server selection and failover.', [{type: 'switch', label: 'Auto-select lowest ping', checked: true}, {label: 'Prioritize specific countries', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnIPv6() { currentViewContainer.innerHTML = renderContent('IPv6 Support', 'Enabled', 'Allows routing of IPv6 traffic over the VPN tunnel.', [{type: 'switch', label: 'Disable IPv6 Fallback', checked: false}, {label: 'View IPv6 Address', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderConnMultihop() { currentViewContainer.innerHTML = renderContent('Multi-Hop Setup', 'Configured', 'Advanced setup for custom multi-hop routes.', [{label: 'Add New Route', color: 'bg-emerald-700'}, {label: 'Manage Saved Routes', color: 'bg-gray-600'}]); attachMockListeners(); }
+
+        // Utility Features
+        function renderUtilDiagnostic() { currentViewContainer.innerHTML = renderContent('Diagnostic Tools', 'Ready', 'Tools to troubleshoot connection issues and generate reports.', [{label: 'Run Network Test', color: 'bg-blue-700'}, {label: 'Generate Log Report', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilSupport() { currentViewContainer.innerHTML = renderContent('Support Center', 'Online', 'Access FAQ, tutorials, and contact support.', [{label: 'Live Chat Support', color: 'bg-emerald-700'}, {label: 'Submit a Ticket', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilUpdates() { currentViewContainer.innerHTML = renderContent('Software Updates', 'Up to Date', 'Manage application version and check for new releases.', [{label: 'Check for Updates Now', color: 'bg-blue-700'}, {type: 'switch', label: 'Install Beta Updates', checked: false}]); attachMockListeners(); }
+        function renderUtilShortcuts() { currentViewContainer.innerHTML = renderContent('Quick Shortcuts', 'Active', 'Define keyboard shortcuts for quick actions (Connect, Disconnect, etc.).', [{label: 'Configure Keyboard Map', color: 'bg-gray-600'}, {label: 'Quick Connect to [NYC]', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilHistory() { currentViewContainer.innerHTML = renderContent('Connection History', 'Logging', 'Detailed log of all VPN sessions.', [{label: 'View Detailed Log', color: 'bg-gray-600'}, {label: 'Clear History', color: 'bg-red-700', type: 'error'}]); attachMockListeners(); }
+        function renderUtilNotification() { currentViewContainer.innerHTML = renderContent('Notifications', 'Active', 'Manages system and app notifications.', [{type: 'switch', label: 'Alert on disconnect', checked: true}, {type: 'switch', label: 'Notify on update', checked: true}]); attachMockListeners(); }
+        function renderUtilSpeedtest() { currentViewContainer.innerHTML = renderContent('Speed Test', 'Ready', 'Measure current connection speed and latency.', [{label: 'Run Speed Test Now', color: 'bg-emerald-700'}, {label: 'View Historical Results', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilBilling() { currentViewContainer.innerHTML = renderContent('Billing & Invoices', 'Active', 'Access billing history and payment methods.', [{label: 'Update Payment Method', color: 'bg-blue-700'}, {label: 'Download 2024 Invoice', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilAffiliate() { currentViewContainer.innerHTML = renderContent('Affiliate Program', 'Joined', 'Details on earning commissions by referring users.', [{label: 'View Earnings Dashboard', color: 'bg-emerald-700'}, {label: 'Generate Referral Link', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilReferral() { currentViewContainer.innerHTML = renderContent('Referral System', 'Active', 'Share QConnect and earn free service.', [{label: 'Invite Friends', color: 'bg-emerald-700'}, {label: 'View Referral Credits', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilLanguage() { currentViewContainer.innerHTML = renderContent('Language Selector', 'English', 'Change the application\'s display language.', [{label: 'Change Language (Current: EN)', color: 'bg-gray-600'}, {label: 'Request New Language', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilThemes() { currentViewContainer.innerHTML = renderContent('App Themes', 'Dark Mode', 'Customize the application\'s look and feel.', [{label: 'Switch to Light Mode', color: 'bg-gray-600'}, {label: 'Customize Accent Color', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderUtilFeedback() { currentViewContainer.innerHTML = renderContent('Send Feedback', 'Ready', 'Help us improve the application.', [{label: 'Report a Bug', color: 'bg-red-700', type: 'error'}, {label: 'Suggest a Feature', color: 'bg-blue-700'}]); attachMockListeners(); }
+
+        // Advanced Features
+        function renderAdvQuantum() { currentViewContainer.innerHTML = renderContent('Quantum Encryption', 'Experimental', 'Next-generation post-quantum cryptography.', [{type: 'switch', label: 'Enable QEC Trial', checked: false}, {label: 'Read Whitepaper', color: 'bg-purple-700'}]); attachMockListeners(); }
+        function renderAdvMultivpn() { currentViewContainer.innerHTML = renderContent('Multi-VPN Cascade', 'Configured', 'Create custom VPN tunneling chains.', [{label: 'Define Chain Topology', color: 'bg-indigo-700'}, {label: 'Monitor Chain Latency', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderAdvTor() { currentViewContainer.innerHTML = renderContent('Onion Routing (TOR)', 'Active', 'Route traffic over the TOR network via the VPN.', [{type: 'switch', label: 'Enforce TOR Exit Node', checked: true}, {label: 'View TOR Node Status', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderAdvMeshnet() { currentViewContainer.innerHTML = renderContent('Meshnet Configuration', 'Disabled', 'Connect devices directly via a secure virtual LAN.', [{type: 'switch', label: 'Enable Meshnet', checked: false}, {label: 'Add Device to Mesh', color: 'bg-emerald-700'}]); attachMockListeners(); }
+        function renderAdvCrypto() { currentViewContainer.innerHTML = renderContent('Crypto Wallet Protection', 'Active', 'Scans for phishing sites and alerts during transactions.', [{type: 'switch', label: 'Enable Phishing Alerts', checked: true}, {label: 'Add Wallet Addresses', color: 'bg-yellow-700'}]); attachMockListeners(); }
+        function renderAdvVirtualdesktop() { currentViewContainer.innerHTML = renderContent('Virtual Desktop Access', 'Inactive', 'Access a clean, ephemeral remote desktop environment.', [{label: 'Launch Remote Desktop', color: 'bg-blue-700'}, {label: 'Configure Server Region', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderAdvMacro() { currentViewContainer.innerHTML = renderContent('Automation Macros', 'Active', 'Automate connection rules based on network or application launch.', [{label: 'Create New Macro', color: 'bg-emerald-700'}, {label: 'Manage Macro Rules', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderAdvVMS() { currentViewContainer.innerHTML = renderContent('Virtual Machine Security', 'Configured', 'Dedicated security rules for Virtual Machines.', [{type: 'switch', label: 'VM Traffic Isolation', checked: true}, {label: 'Configure VM Network Adapter', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderAdvAPI() { currentViewContainer.innerHTML = renderContent('External API Hooks', 'Inactive', 'Integrate QConnect with custom third-party systems.', [{label: 'Generate API Key', color: 'bg-red-700', type: 'error'}, {label: 'View Documentation', color: 'bg-gray-600'}]); attachMockListeners(); }
+        function renderAdvCloud() { currentViewContainer.innerHTML = renderContent('Cloud Integration', 'Configured', 'Sync settings and configurations across devices via cloud.', [{label: 'Sync Now', color: 'bg-blue-700'}, {type: 'switch', label: 'Disable Cloud Backup', checked: false}]); attachMockListeners(); }
+
+
+        // Account & Settings
+        function renderAccountView() {
+             currentViewContainer.innerHTML = `
+                <h1 class="text-3xl font-bold text-white mb-6 border-b border-gray-700 pb-2">Account</h1>
+                <div class="space-y-4 flex-grow">
+                    <div class="bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700">
+                        <p class="text-sm font-semibold text-emerald-400 mb-2">Status</p>
+                        <p class="text-xl text-white">Pro Subscriber (Renewal: 2026/08/15)</p>
+                        <p class="text-xs text-gray-400">Account ID: user-id-12345 | Data Used: 1.2TB / Unlimited</p>
+                    </div>
+                    
+                    <h2 class="text-xl font-semibold text-white pt-4">Profile & Security</h2>
+                    <div class="space-y-2">
+                        ${renderMockButton('Update Payment Info', 'bg-blue-700')}
+                        ${renderMockButton('Change Password', 'bg-gray-700')}
+                        ${renderMockButton('Manage Multi-Factor Auth', 'bg-yellow-700')}
+                        ${renderMockButton('Sign Out', 'bg-red-700', 'Signed Out', 'error')}
+                    </div>
+                </div>
+            `;
+            attachMockListeners();
+        }
+
+        function renderSettingsView() {
+            currentViewContainer.innerHTML = `
+                <h1 class="text-3xl font-bold text-white mb-6 border-b border-gray-700 pb-2">Settings</h1>
+                <div class="space-y-4 flex-grow">
+                    <div class="bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700">
+                        <h2 class="text-xl font-semibold text-white mb-2">General</h2>
+                        <div class="space-y-2">
+                            <div class="flex justify-between items-center p-2 bg-gray-700 rounded-lg">
+                                <p class="text-sm text-gray-300">Launch on Startup</p>
+                                <label class="switch">
+                                    <input type="checkbox" data-action="Toggle Launch on Startup" checked>
+                                    <span class="slider round"></span>
+                                </label>
+                            </div>
+                            <div class="flex justify-between items-center p-2 bg-gray-700 rounded-lg">
+                                <p class="text-sm text-gray-300">Auto-Connect on Launch</p>
+                                <label class="switch">
+                                    <input type="checkbox" data-action="Toggle Auto-Connect on Launch">
+                                    <span class="slider round"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-gray-800 p-4 rounded-xl shadow-lg border border-gray-700">
+                        <h2 class="text-xl font-semibold text-white mb-2">Troubleshooting</h2>
+                        ${renderMockButton('Reset Application Preferences', 'bg-red-700/70', 'Application Preferences Reset', 'error')}
+                    </div>
+                </div>
+            `;
+            attachMockListeners();
+        }
+
+        function renderLocationList(filter = '') {
+            locationListContainer.innerHTML = '';
+            const lowerCaseFilter = filter.toLowerCase();
+
+            const filteredLocations = allLocations.filter(loc => 
+                loc.name.toLowerCase().includes(lowerCaseFilter) || loc.id.toLowerCase().includes(lowerCaseFilter)
+            );
+            
+            filteredLocations.forEach(loc => {
+                const isSelected = loc.id === selectedLocationId;
+                const latency = loc.isBest ? 'Auto-Select' : loc.latency;
+                
+                const div = document.createElement('div');
+                div.className = `location-item flex justify-between items-center p-3 rounded-lg text-white mb-1 ${isSelected ? 'selected' : 'bg-gray-800'}`;
+                
+                let iconHtml = loc.isBest ? 
+                    `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-yellow-400 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.222a.5.5 0 01.902 0l1.417 4.54a.5.5 0 00.395.286l4.908.48a.5.5 0 01.278.85l-3.804 3.195a.5.5 0 00-.147.464l1.173 4.67a.5.5 0 01-.734.537l-4.14-2.508a.5.5 0 00-.518 0l-4.14 2.508a.5.5 0 01-.734-.537l1.173-4.67a.5.5 0 00-.147-.464L3.05 8.388a.5.5 0 01.278-.85l4.908-.48a.5.5 0 00.395-.286l1.417-4.54z" /></svg>` : 
+                    `<span class="text-lg mr-2">${loc.flag}</span>`;
+
+                div.innerHTML = `
+                    <div class="flex items-center">
+                        ${iconHtml}
+                        <span>${loc.name}</span>
+                    </div>
+                    <div class="text-xs text-gray-400">${latency}</div>
+                `;
+
+                div.addEventListener('click', () => {
+                    selectLocation(loc.id);
+                });
+
+                locationListContainer.appendChild(div);
+            });
+        }
+
+        // --- SIDEBAR & NAVIGATION SETUP ---
+        function renderSidebar() {
+            const topLinks = allNavItems.filter(item => item.position === 'top');
+            const bottomLinks = allNavItems.filter(item => item.position === 'bottom');
+
+            // Function to generate grouped HTML
+            const generateGroupedHtml = (items) => {
+                const groups = items.reduce((acc, item) => {
+                    (acc[item.group] = acc[item.group] || []).push(item);
+                    return acc;
+                }, {});
+
+                let html = '';
+                for (const group in groups) {
+                    // Skip group header for core navigation
+                    if (group !== 'Core') {
+                         html += `<p class="sidebar-item-text text-xs text-gray-500 uppercase font-semibold mt-4 mb-1 px-4">${group}</p>`;
+                    }
+                   
+                    html += groups[group].map(item => `
+                        <a href="#" data-view="${item.id}" class="nav-link flex items-center p-3 text-gray-400 hover:bg-gray-700 rounded-lg transition duration-200 mx-2 ${item.defaultActive ? 'text-emerald-400 bg-gray-700/50' : ''}">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">${item.icon}</svg>
+                            <span class="ml-4 sidebar-item-text ${item.defaultActive ? 'font-semibold' : ''}">${item.title}</span>
+                        </a>
+                    `).join('');
+                }
+                return html;
+            };
+
+            document.getElementById('nav-links-container').innerHTML = generateGroupedHtml(topLinks);
+            document.getElementById('nav-bottom-container').innerHTML = bottomLinks.map(item => `
+                <a href="#" data-view="${item.id}" class="nav-link flex items-center p-3 text-gray-400 hover:bg-gray-700 rounded-lg transition duration-200 mx-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">${item.icon}</svg>
+                    <span class="ml-4 sidebar-item-text">${item.title}</span>
+                </a>
+            `).join('');
+            
+            // Re-attach listeners after rendering
+            const navLinks = document.querySelectorAll('.nav-link');
+            navLinks.forEach(link => {
+                link.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const viewId = link.dataset.view;
+                    if (viewId) {
+                        navigateTo(viewId);
+                    }
+                });
+            });
+        }
+
+
+        // --- NAVIGATION AND INIT ---
+
+        function navigateTo(viewId) {
+            currentView = viewId;
+            renderCurrentView();
+
+            // Update active class on sidebar items
+            const navLinks = document.querySelectorAll('.nav-link');
+            navLinks.forEach(link => {
+                link.classList.remove('text-emerald-400', 'bg-gray-700/50');
+                if (link.dataset.view === viewId) {
+                    link.classList.add('text-emerald-400', 'bg-gray-700/50');
+                }
+            });
+        }
+
+        function renderCurrentView() {
+            // Hide custom browser when switching views
+            if (isBrowserOpen) closeBrowser();
+            
+            // Map the current view ID to its dedicated renderer function
+            const renderMap = {
+                'main': renderMainView,
+                'stats': renderStatsView,
+                'privacy': renderPrivacyView,
+                'account': renderAccountView,
+                'settings': renderSettingsView,
+                'security-firewall': renderSecurityFirewall,
+                'security-r.o.b.e.r.t.': renderSecurityROBERT,
+                'security-antimalware': renderSecurityAntimalware,
+                'security-spoof': renderSecuritySpoof,
+                'security-doublehop': renderSecurityDoublehop,
+                'security-portforward': renderSecurityPortforward,
+                'security-privateip': renderSecurityPrivateip,
+                'security-tunneling': renderSecurityTunneling,
+                'security-p2p': renderSecurityP2P,
+                'security-obfuscation': renderSecurityObfuscation,
+                'conn-protocol': renderConnProtocol,
+                'conn-wireguard': renderConnWireguard,
+                'conn-openvpn': renderConnOpenvpn,
+                'conn-stealth': renderConnStealth,
+                'conn-dns': renderConnDNS,
+                'conn-nat': renderConnNAT,
+                'conn-proxy': renderConnProxy,
+                'conn-tether': renderConnTether,
+                'conn-autoresolve': renderConnAutoresolve,
+                'conn-ipv6': renderConnIPv6,
+                'conn-multihop': renderConnMultihop,
+                'util-diagnostic': renderUtilDiagnostic,
+                'util-support': renderUtilSupport,
+                'util-updates': renderUtilUpdates,
+                'util-shortcuts': renderUtilShortcuts,
+                'util-history': renderUtilHistory,
+                'util-notification': renderUtilNotification,
+                'util-speedtest': renderUtilSpeedtest,
+                'util-billing': renderUtilBilling,
+                'util-affiliate': renderUtilAffiliate,
+                'util-referral': renderUtilReferral,
+                'util-language': renderUtilLanguage,
+                'util-themes': renderUtilThemes,
+                'util-feedback': renderUtilFeedback,
+                'adv-quantum': renderAdvQuantum,
+                'adv-multivpn': renderAdvMultivpn,
+                'adv-tor': renderAdvTor,
+                'adv-meshnet': renderAdvMeshnet,
+                'adv-crypto': renderAdvCrypto,
+                'adv-virtualdesktop': renderAdvVirtualdesktop,
+                'adv-macro': renderAdvMacro,
+                'adv-vms': renderAdvVMS,
+                'adv-api': renderAdvAPI,
+                'adv-cloud': renderAdvCloud,
+                
+            };
+
+            const renderer = renderMap[currentView];
+            if (renderer) {
+                renderer();
+            } else {
+                renderMainView();
+            }
+        }
+
+        // --- EVENT LISTENERS (Initial Setup) ---
+        function attachGlobalListeners() {
+            // 1. Sidebar Hover Logic
+            sidebar.addEventListener('mouseenter', () => {
+                isSidebarOpen = true;
+                sidebar.classList.add('expanded');
+                sidebarToggle.classList.add('rotate-180');
+                sidebarLogo.querySelector('.sidebar-item-text').style.opacity = 1;
+                // Move browser left position with expanded sidebar
+                if(isBrowserOpen && !isBrowserFullscreen) {
+                    customBrowser.style.left = '16rem';
+                }
+            });
+
+            sidebar.addEventListener('mouseleave', () => {
+                isSidebarOpen = false;
+                sidebar.classList.remove('expanded');
+                sidebarToggle.classList.remove('rotate-180');
+                setTimeout(() => {
+                    sidebarLogo.querySelector('.sidebar-item-text').style.opacity = 0;
+                }, 200);
+                // Move browser left position with collapsed sidebar
+                if(isBrowserOpen && !isBrowserFullscreen) {
+                    customBrowser.style.left = '4rem';
+                }
+            });
+            
+            // 2. Browser Controls
+            if(browserCloseBtn) browserCloseBtn.addEventListener('click', closeBrowser);
+            if(browserFullscreenBtn) browserFullscreenBtn.addEventListener('click', toggleBrowserFullscreen);
+            if(browserGoBtn) browserGoBtn.addEventListener('click', handleGoClick);
+            if(browserUrlInput) {
+                browserUrlInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') {
+                        handleGoClick();
+                    }
+                });
+            }
+
+            // 3. Location Modal Search and Close
+            document.getElementById('close-modal').addEventListener('click', () => {
+                locationModal.classList.remove('active');
+            });
+            if (locationSearch) {
+                locationSearch.addEventListener('input', (e) => {
+                    renderLocationList(e.target.value);
+                });
+            }
+        }
+
+
+        // 4. Initial Load
+        document.addEventListener('DOMContentLoaded', () => {
+            // Build the sidebar navigation links
+            renderSidebar();
+            
+            // Attach all necessary global listeners
+            attachGlobalListeners();
+
+            // Initialize Sidebar to collapsed state (visually) and set browser initial state
+            sidebar.classList.remove('expanded');
+            sidebarLogo.querySelector('.sidebar-item-text').style.opacity = 0;
+            customBrowser.style.left = '4rem';
+
+            // Render the initial view ('main')
+            renderCurrentView();
+            
+            // Initial browser content setup (Welcome message)
+            loadBrowserUrl(currentBrowserUrl);
+        });
+    </script>
+</body>
+</html>
