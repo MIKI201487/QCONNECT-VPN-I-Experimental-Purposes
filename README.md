@@ -1,0 +1,1 @@
+A fully functional VPN you can use in school, this is being developed and the vpn connect feature may not work and most buttons on the pages are bugged. Some things may not work includng the vpn, Best connected to Co.Servers #863 Sydney! This is also a unblocked school vpn, good luck if it works or not! This vpn includes above 70+ features
